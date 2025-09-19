@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>猫猫弹弹游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #000;
+            font-family: Arial, sans-serif;
+        }
+        
+        #gameContainer {
+            width: 720px;
+            height: 1280px;
+            background: #2a5a2a;
+            position: relative;
+            overflow: hidden;
+            border: 2px solid #333;
+        }
+        
+        #gameCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 24px;
+            z-index: 10;
+        }
+         
+         #rulesText {
+             position: absolute;
+             bottom: 10px;
+             left: 50%;
+             transform: translateX(-50%);
+             color: rgba(255,255,255,0.85);
+             font-size: 12px;
+             text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+             z-index: 9;
+             pointer-events: none;
+             white-space: nowrap;
+         }
+         
+         #musicToggle {
+             margin-top: 10px;
+             padding: 6px 10px;
+             font-size: 14px;
+             background: rgba(0,0,0,0.4);
+             color: #fff;
+             border: 1px solid rgba(255,255,255,0.4);
+             border-radius: 6px;
+             cursor: pointer;
+         }
+         
+         /* 血条样式 */
+         #healthBar {
+             display: flex;
+             align-items: center;
+             gap: 10px;
+             font-size: 18px;
+         }
+         #healthBack {
+             width: 220px;
+             height: 16px;
+             background: rgba(255, 255, 255, 0.2);
+             border: 2px solid rgba(0,0,0,0.6);
+             border-radius: 10px;
+             overflow: hidden;
+         }
+         #healthFill {
+             height: 100%;
+             width: 100%;
+             background: linear-gradient(90deg, #ff4d4f 0%, #ff9f43 100%);
+         }
+         #healthLabel {
+             min-width: 48px;
+             text-shadow: 0 2px 2px rgba(0,0,0,0.6);
+         }
+        
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 40px;
+            text-align: center;
+            border-radius: 10px;
+            display: none;
+            z-index: 20;
+        }
+        
+        #restartBtn {
+            margin-top: 20px;
+            padding: 17px 40px;
+            border-radius: 10px;
+            border: 0;
+            background-color: rgb(255, 56, 86);
+            letter-spacing: 1.5px;
+            font-size: 15px;
+            transition: all 0.3s ease;
+            box-shadow: rgb(201, 46, 70) 0px 10px 0px 0px;
+            color: hsl(0, 0%, 100%);
+            cursor: pointer;
+        }
+        
+        #restartBtn:hover {
+            box-shadow: rgb(201, 46, 70) 0px 7px 0px 0px;
+        }
+        
+        #restartBtn:active {
+            background-color: rgb(255, 56, 86);
+            box-shadow: rgb(201, 46, 70) 0px 0px 0px 0px;
+            transform: translateY(5px);
+            transition: 200ms;
+        }
+        
+        @media (max-width: 720px) {
+            #gameContainer {
+                width: 100vw;
+                height: calc(100vw * 1280 / 720);
+                max-height: 100vh;
+            }
+        }
+        
+        @media (max-height: 1280px) {
+            #gameContainer {
+                width: calc(100vh * 720 / 1280);
+                height: 100vh;
+                max-width: 100vw;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="720" height="1280"></canvas>
+        <div id="ui">
+            <div id="healthBar">
+                <div id="healthBack"><div id="healthFill"></div></div>
+                <div id="healthLabel">100</div>
+            </div>
+            <div style="margin-top: 8px;">分数: <span id="score">0</span></div>
+            <div style="font-size: 16px; margin-top: 10px;">PC：空格撞击；手机：拖动移动，双击冲撞</div>
+            <button id="musicToggle">音乐: 开</button>
+        </div>
+        <div id="rulesText">得分100过关｜怪物爆炸10分｜冲撞怪物5分｜冲撞陷阱并弹到怪物3分｜碰到陷阱直接结束</div>
+        <div id="gameOver">
+            <h2 id="gameResultTitle">游戏结束</h2>
+            <p>最终分数: <span id="finalScore">0</span></p>
+            <button id="restartBtn">重新开始</button>
+        </div>
+    </div>
+    
+    <script>
+        // 帧动画类
+        class SpriteAnimation {
+            constructor(images, frameRate = 10) {
+                this.images = images;
+                this.frameRate = frameRate;
+                this.currentFrame = 0;
+                this.frameTimer = 0;
+                this.isPlaying = true;
+                this.loop = true;
+            }
+            
+            spawnHitEffect(x, y) {
+                if (!window.__gameInstance) return;
+                const game = window.__gameInstance;
+                for (let i = 0; i < 12; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 2 + Math.random() * 2.5;
+                    game.particles.push({
+                        x,
+                        y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        life: 18,
+                        maxLife: 18,
+                        color: i % 3 === 0 ? '#ffe066' : (i % 3 === 1 ? '#ff7675' : '#ffd3a8'),
+                        size: 2 + Math.random() * 2
+                    });
+                }
+            }
+            
+            update() {
+                if (!this.isPlaying) return;
+                
+                this.frameTimer++;
+                if (this.frameTimer >= 60 / this.frameRate) {
+                    this.frameTimer = 0;
+                    this.currentFrame++;
+                    if (this.currentFrame >= this.images.length) {
+                        if (this.loop) {
+                            this.currentFrame = 0;
+                        } else {
+                            this.currentFrame = this.images.length - 1;
+                            this.isPlaying = false;
+                        }
+                    }
+                }
+            }
+            
+            getCurrentImage() {
+                return this.images[this.currentFrame];
+            }
+            
+            play() {
+                this.isPlaying = true;
+            }
+            
+            stop() {
+                this.isPlaying = false;
+                this.currentFrame = 0;
+            }
+            
+            reset() {
+                this.currentFrame = 0;
+                this.frameTimer = 0;
+            }
+        }
+        
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.width = 720;
+                this.height = 1280;
+                
+                // 游戏状态
+                this.gameRunning = true;
+                this.score = 0;
+                this.health = 100;
+                this.level = 1;
+                this.targetScore = 100;
+                this.maxLevel = 5;
+                
+                // 背景图片
+                this.backgroundImage = new Image();
+                this.backgroundLoaded = false;
+                
+                // 音乐
+                this.audio = new Audio('mic/bgm.mp3');
+                this.audio.loop = true;
+                this.audio.volume = 0.6;
+                this.musicEnabled = true;
+                this.hasUserInteracted = false;
+
+                // 音效
+                this.sfx = {
+                    kick: new Audio('mic/kick.wav'),      // 主角被怪物撞到
+                    kick2: new Audio('mic/kick2.wav'),     // 怪物撞墙爆炸
+                    chong: new Audio('mic/chong.wav')      // 冲刺触发
+                };
+                Object.values(this.sfx).forEach(a => { a.preload = 'auto'; a.volume = 0.85; });
+
+                // 图片资源
+                this.images = {
+                    player: {
+                        idle: [],      // img_cat1~4
+                        left: [],      // img_cat5~6
+                        right: [],     // img_cat8~10
+                        up: []         // img_cat11~14
+                    },
+                    monsters: [],      // img_monster1~3
+                    traps: []          // img_trap1~2
+                };
+                this.imagesLoaded = 0;
+                this.totalImages = 0;
+                
+                // 移动边界设置
+                this.movementBounds = {
+                    left: this.width * 0.25,    // 左边界：25%位置
+                    right: this.width * 0.75,   // 右边界：75%位置
+                    top: 0,                     // 上边界：画布顶部
+                    bottom: this.height         // 下边界：画布底部
+                };
+                
+                // 主角
+                this.player = {
+                    x: this.width / 2,
+                    y: this.height - 100,
+                    size: 24, // 30 * 0.8 = 24
+                    speed: 5,
+                    color: '#ff6b6b',
+                    animation: null,
+                    currentState: 'idle',
+                    isMoving: false
+                };
+                
+                // 怪物数组
+                this.monsters = [];
+                this.monsterSpawnTimer = 0;
+                this.monsterSpawnInterval = 120; // 2秒生成一个怪物
+                
+                // 陷阱数组
+                this.traps = [];
+                this.maxTraps = 5; // 固定陷阱数量
+                
+                // 按键状态
+                this.keys = {};
+
+                // 冲刺相关
+                this.isDashing = false;
+                this.dashDurationFrames = 18; // 冲刺持续帧数 ~300ms@60fps
+                this.dashSpeedBoost = 7;      // 冲刺位移/每帧，缩短30%
+                this.dashTimer = 0;
+                this.dashDirection = 'up';    // 'up' | 'left' | 'right'
+                this.baseMovementBounds = { ...this.movementBounds }; // 保存基础边界
+                
+                // 撞击粒子特效
+                this.particles = [];
+
+                // 主角受击特效
+                this.playerHitTimer = 0;
+                this.playerHitMax = 20;
+
+                this.init();
+            }
+            
+            init() {
+                this.loadImages();
+                this.setupEventListeners();
+                this.spawnInitialTraps();
+                this.gameLoop();
+                // 暴露实例用于粒子接口
+                window.__gameInstance = this;
+                // 尝试预加载和延迟播放BGM
+                this.audio.load();
+                this.updateRulesText();
+            }
+            
+            loadImages() {
+                // 加载背景图片
+                this.backgroundImage.onload = () => {
+                    this.backgroundLoaded = true;
+                };
+                this.backgroundImage.onerror = () => {
+                    console.log('背景图片加载失败，使用默认背景');
+                    this.backgroundLoaded = false;
+                };
+                this.backgroundImage.src = 'img/img_bg.png';
+                
+                // 加载主角图片
+                this.loadPlayerImages();
+                
+                // 加载怪物图片
+                this.loadMonsterImages();
+                
+                // 加载陷阱图片
+                this.loadTrapImages();
+            }
+            
+            loadPlayerImages() {
+                // 待机状态：img_cat1~4
+                for (let i = 1; i <= 4; i++) {
+                    this.loadImage(`img/img_cat${i}.png`, 'player', 'idle');
+                }
+                
+                // 向左移动：img_cat5~6
+                for (let i = 5; i <= 6; i++) {
+                    this.loadImage(`img/img_cat${i}.png`, 'player', 'left');
+                }
+                
+                // 向右移动：img_cat8~10
+                for (let i = 8; i <= 10; i++) {
+                    this.loadImage(`img/img_cat${i}.png`, 'player', 'right');
+                }
+                
+                // 向上移动：img_cat11~14
+                for (let i = 11; i <= 14; i++) {
+                    this.loadImage(`img/img_cat${i}.png`, 'player', 'up');
+                }
+            }
+            
+            loadImage(src, category, state) {
+                const img = new Image();
+                img.onload = () => {
+                    this.imagesLoaded++;
+                    if (this.imagesLoaded === this.totalImages) {
+                        this.setupPlayerAnimation();
+                    }
+                };
+                img.onerror = () => {
+                    console.log(`图片加载失败: ${src}`);
+                    this.imagesLoaded++;
+                    if (this.imagesLoaded === this.totalImages) {
+                        this.setupPlayerAnimation();
+                    }
+                };
+                img.src = src;
+                
+                if (category === 'monsters' || category === 'traps') {
+                    this.images[category].push(img);
+                } else {
+                    this.images[category][state].push(img);
+                }
+                this.totalImages++;
+            }
+            
+            loadMonsterImages() {
+                // 加载怪物图片：img_monster1~3
+                for (let i = 1; i <= 3; i++) {
+                    this.loadImage(`img/img_monster${i}.png`, 'monsters', '');
+                }
+            }
+            
+            loadTrapImages() {
+                // 加载陷阱图片：img_trap1~2
+                for (let i = 1; i <= 2; i++) {
+                    this.loadImage(`img/img_trap${i}.png`, 'traps', '');
+                }
+            }
+            
+            setupPlayerAnimation() {
+                // 设置主角默认动画为待机状态
+                if (this.images.player.idle.length > 0) {
+                    this.player.animation = new SpriteAnimation(this.images.player.idle, 8);
+                }
+            }
+            
+            
+            setupEventListeners() {
+                // 键盘事件
+                document.addEventListener('keydown', (e) => {
+                    this.keys[e.code] = true;
+                    this.tryStartBgm();
+                    // 游戏结束后按空格键重新开始/下一关
+                    if (e.code === 'Space' && !this.gameRunning) {
+                        const btn = document.getElementById('restartBtn');
+                        if (btn && btn.offsetParent !== null) btn.click();
+                    }
+                });
+                
+                document.addEventListener('keyup', (e) => {
+                    this.keys[e.code] = false;
+                });
+                
+                // 重新开始按钮
+                document.getElementById('restartBtn').addEventListener('click', () => {
+                    this.restart();
+                });
+
+                // 触摸/点击以允许音频自动播放
+                ['pointerdown','touchstart','click'].forEach(evt => {
+                    window.addEventListener(evt, () => this.tryStartBgm(), { once: true });
+                });
+
+                // 音乐开关
+                const btn = document.getElementById('musicToggle');
+                if (btn) {
+                    btn.addEventListener('click', () => {
+                        this.musicEnabled = !this.musicEnabled;
+                        btn.textContent = `音乐: ${this.musicEnabled ? '开' : '关'}`;
+                        if (this.musicEnabled) {
+                            this.tryStartBgm(true);
+                        } else {
+                            if (!this.audio.paused) this.audio.pause();
+                        }
+                    });
+                }
+
+                // 触控控制：拖动移动、双击冲刺
+                let lastTapTime = 0;
+                let dragging = false;
+                let dragId = null;
+                const getPos = (e) => {
+                    const rect = this.canvas.getBoundingClientRect();
+                    const x = (e.clientX ?? e.touches?.[0]?.clientX ?? 0) - rect.left;
+                    const y = (e.clientY ?? e.touches?.[0]?.clientY ?? 0) - rect.top;
+                    // 转换到画布坐标比例
+                    const scaleX = this.canvas.width / rect.width;
+                    const scaleY = this.canvas.height / rect.height;
+                    return { x: x * scaleX, y: y * scaleY };
+                };
+
+                const onDown = (e) => {
+                    const now = Date.now();
+                    const delta = now - lastTapTime;
+                    const pos = getPos(e);
+                    // 拖动开始
+                    dragging = true;
+                    dragId = (e.pointerId ?? 0);
+                    // 双击检测（300ms 内第二次点击）
+                    if (delta < 300) {
+                        // 触发冲刺：根据当前位置决定方向
+                        this.isDashing = true;
+                        this.dashTimer = this.dashDurationFrames;
+                        this.dashDirection = (pos.x < this.player.x - 10) ? 'left' : (pos.x > this.player.x + 10) ? 'right' : 'up';
+                        const expand = (this.baseMovementBounds.right - this.baseMovementBounds.left) * 0.1;
+                        this.movementBounds.left = Math.max(0, this.baseMovementBounds.left - expand);
+                        this.movementBounds.right = Math.min(this.width, this.baseMovementBounds.right + expand);
+                        if (this.musicEnabled) { try { this.sfx.chong.currentTime = 0; this.sfx.chong.play(); } catch(e){} }
+                    }
+                    lastTapTime = now;
+                };
+
+                const onMove = (e) => {
+                    if (!dragging) return;
+                    const pos = getPos(e);
+                    // 将主角位置朝触点缓动或直接跟随
+                    this.player.x = Math.max(this.movementBounds.left + this.player.size, Math.min(this.movementBounds.right - this.player.size, pos.x));
+                    this.player.y = Math.max(this.movementBounds.top + this.player.size, Math.min(this.movementBounds.bottom - this.player.size, pos.y));
+                    this.player.isMoving = true;
+                };
+
+                const onUp = (e) => {
+                    dragging = false;
+                    dragId = null;
+                };
+
+                this.canvas.addEventListener('pointerdown', onDown);
+                this.canvas.addEventListener('pointermove', onMove);
+                this.canvas.addEventListener('pointerup', onUp);
+                this.canvas.addEventListener('pointercancel', onUp);
+            }
+            
+            spawnInitialTraps() {
+                // 生成固定数量的初始陷阱（在红色边界内）
+                for (let i = 0; i < this.maxTraps; i++) {
+                    // 随机选择一个陷阱图片
+                    let trapImage = null;
+                    if (this.images.traps.length > 0) {
+                        const randomIndex = Math.floor(Math.random() * this.images.traps.length);
+                        trapImage = this.images.traps[randomIndex];
+                    }
+                    
+                    // 在红色边界内生成陷阱，避免与主角初始位置重叠
+                    const trapSize = 40;
+                    let spawnX, spawnY;
+                    const safeRadius = this.player.size + trapSize + 80; // 与主角保持安全距离
+                    let attempts = 0;
+                    do {
+                        spawnX = this.movementBounds.left + trapSize/2 +
+                                 Math.random() * (this.movementBounds.right - this.movementBounds.left - trapSize);
+                        spawnY = Math.random() * (this.height - 200) + 100;
+                        attempts++;
+                    } while (attempts < 30 && Math.hypot(spawnX - this.player.x, spawnY - this.player.y) < safeRadius);
+                    
+                    this.traps.push({
+                        x: spawnX,
+                        y: spawnY,
+                        size: trapSize,
+                        color: '#8B4513',
+                        image: trapImage,
+                        popped: false,
+                        vx: 0,
+                        vy: 0
+                    });
+                }
+            }
+            
+            update() {
+                if (!this.gameRunning) return;
+                
+                this.updatePlayer();
+                this.updateMonsters();
+                this.updateTraps();
+                this.checkCollisions();
+                this.updateSpawnTimers();
+                if (this.playerHitTimer > 0) this.playerHitTimer--;
+                this.checkVictory();
+            }
+            
+            updatePlayer() {
+                // 检查是否在移动
+                const wasMoving = this.player.isMoving;
+                this.player.isMoving = false;
+                
+                // 处理冲刺触发（按下空格开始冲刺）
+                if (this.keys['Space'] && !this.isDashing) {
+                    this.isDashing = true;
+                    this.dashTimer = this.dashDurationFrames;
+                    // 确定冲刺方向：左右优先，否则向上
+                    if (this.keys['ArrowLeft'] || this.keys['KeyA']) this.dashDirection = 'left';
+                    else if (this.keys['ArrowRight'] || this.keys['KeyD']) this.dashDirection = 'right';
+                    else this.dashDirection = 'up';
+                    // 扩大可移动范围20%
+                    const expand = (this.baseMovementBounds.right - this.baseMovementBounds.left) * 0.1; // 左右各扩展10%
+                    this.movementBounds.left = Math.max(0, this.baseMovementBounds.left - expand);
+                    this.movementBounds.right = Math.min(this.width, this.baseMovementBounds.right + expand);
+                    // 冲刺音效
+                    if (this.musicEnabled) { try { this.sfx.chong.currentTime = 0; this.sfx.chong.play(); } catch(e){} }
+                }
+
+                // 移动控制（限制在红色边界内）
+                if (this.keys['ArrowLeft'] || this.keys['KeyA']) {
+                    this.player.x = Math.max(this.movementBounds.left + this.player.size, this.player.x - this.player.speed);
+                    this.player.isMoving = true;
+                    this.changePlayerState('left');
+                }
+                if (this.keys['ArrowRight'] || this.keys['KeyD']) {
+                    this.player.x = Math.min(this.movementBounds.right - this.player.size, this.player.x + this.player.speed);
+                    this.player.isMoving = true;
+                    this.changePlayerState('right');
+                }
+                if (this.keys['ArrowUp'] || this.keys['KeyW']) {
+                    this.player.y = Math.max(this.movementBounds.top + this.player.size, this.player.y - this.player.speed);
+                    this.player.isMoving = true;
+                    this.changePlayerState('up');
+                }
+                if (this.keys['ArrowDown'] || this.keys['KeyS']) {
+                    this.player.y = Math.min(this.movementBounds.bottom - this.player.size, this.player.y + this.player.speed);
+                    this.player.isMoving = true;
+                    this.changePlayerState('idle'); // 向下移动使用待机动画
+                }
+
+                // 冲刺期间向上快速移动，并逐帧倒计时
+                if (this.isDashing) {
+                    if (this.dashDirection === 'up') {
+                        this.player.y = Math.max(this.movementBounds.top + this.player.size, this.player.y - this.dashSpeedBoost);
+                    } else if (this.dashDirection === 'left') {
+                        this.player.x = Math.max(this.movementBounds.left + this.player.size, this.player.x - this.dashSpeedBoost);
+                    } else if (this.dashDirection === 'right') {
+                        this.player.x = Math.min(this.movementBounds.right - this.player.size, this.player.x + this.dashSpeedBoost);
+                    }
+                    this.dashTimer--;
+                    // 结束冲刺，恢复边界
+                    if (this.dashTimer <= 0) {
+                        this.isDashing = false;
+                        this.movementBounds = { ...this.baseMovementBounds };
+                    }
+                }
+                
+                // 如果没有移动且不在冲刺中，切换到待机状态
+                if (!this.player.isMoving && wasMoving && !this.isDashing) {
+                    this.changePlayerState('idle');
+                }
+                
+                // 更新动画
+                if (this.player.animation) {
+                    // 冲刺时略微加快动画
+                    const originalRate = this.player.animation.frameRate;
+                    if (this.isDashing) this.player.animation.frameRate = Math.min(18, originalRate + 6);
+                    this.player.animation.update();
+                    if (this.isDashing) this.player.animation.frameRate = originalRate;
+                }
+            }
+            
+            changePlayerState(newState) {
+                if (this.player.currentState === newState) return;
+                
+                this.player.currentState = newState;
+                
+                // 根据状态切换动画
+                let animationImages = [];
+                let frameRate = 8;
+                
+                switch (newState) {
+                    case 'idle':
+                        animationImages = this.images.player.idle;
+                        frameRate = 6; // 待机动画较慢
+                        break;
+                    case 'left':
+                        animationImages = this.images.player.left;
+                        frameRate = 10; // 移动动画较快
+                        break;
+                    case 'right':
+                        animationImages = this.images.player.right;
+                        frameRate = 10;
+                        break;
+                    case 'up':
+                        animationImages = this.images.player.up;
+                        frameRate = 10;
+                        break;
+                }
+                
+                if (animationImages.length > 0) {
+                    this.player.animation = new SpriteAnimation(animationImages, frameRate);
+                }
+            }
+            
+            updateMonsters() {
+                this.monsters.forEach((monster, index) => {
+                    // 怪物向玩家移动
+                    if (monster.knocked && monster.knockTimer > 0) {
+                        // 击退运动，带阻尼
+                        monster.x += monster.vx;
+                        monster.y += monster.vy;
+                        monster.vx *= 0.92;
+                        monster.vy *= 0.92;
+                        monster.knockTimer--;
+
+                        // 碰到边界则爆炸并移除
+                        if (monster.x - monster.size <= this.movementBounds.left ||
+                            monster.x + monster.size >= this.movementBounds.right ||
+                            monster.y - monster.size <= this.movementBounds.top ||
+                            monster.y + monster.size >= this.movementBounds.bottom) {
+                            if (this.player.animation && this.player.animation.spawnHitEffect) {
+                                this.player.animation.spawnHitEffect(monster.x, monster.y);
+                            }
+                            // 怪物撞墙音效
+                            if (this.musicEnabled) { try { this.sfx.kick2.currentTime = 0; this.sfx.kick2.play(); } catch(e){} }
+                            this.monsters.splice(index, 1);
+                            this.score += 10;
+                            this.updateUI();
+                            return;
+                        }
+                    } else {
+                        const dx = this.player.x - monster.x;
+                        const dy = this.player.y - monster.y;
+                        const distance = Math.sqrt(dx * dx + dy * dy);
+                        if (distance > 0) {
+                            monster.x += (dx / distance) * monster.speed;
+                            monster.y += (dy / distance) * monster.speed;
+                            // 限制怪物在红色边界内移动
+                            monster.x = Math.max(this.movementBounds.left + monster.size, 
+                                               Math.min(this.movementBounds.right - monster.size, monster.x));
+                            monster.y = Math.max(this.movementBounds.top + monster.size, 
+                                               Math.min(this.movementBounds.bottom - monster.size, monster.y));
+                        }
+                    }
+                    
+                    // 移除超出屏幕的怪物
+                    if (monster.y > this.height + 50) {
+                        this.monsters.splice(index, 1);
+                        this.score += 10;
+                    }
+                });
+            }
+            
+            updateTraps() {
+                // 更新弹出的陷阱运动
+                for (let i = this.traps.length - 1; i >= 0; i--) {
+                    const t = this.traps[i];
+                    if (t.popped) {
+                        t.x += t.vx;
+                        t.y += t.vy;
+                        t.vx *= 0.98;
+                        t.vy *= 0.98;
+                        // 撞到边界则爆炸并移除
+                        if (t.x - t.size/2 <= this.movementBounds.left ||
+                            t.x + t.size/2 >= this.movementBounds.right ||
+                            t.y - t.size/2 <= this.movementBounds.top ||
+                            t.y + t.size/2 >= this.movementBounds.bottom) {
+                            if (this.player.animation && this.player.animation.spawnHitEffect) {
+                                this.player.animation.spawnHitEffect(t.x, t.y);
+                            }
+                            this.traps.splice(i, 1);
+                            continue;
+                        }
+                    }
+                }
+            }
+            
+            updateSpawnTimers() {
+                // 生成怪物
+                this.monsterSpawnTimer++;
+                if (this.monsterSpawnTimer >= this.monsterSpawnInterval) {
+                    this.spawnMonster();
+                    this.monsterSpawnTimer = 0;
+                }
+                
+                // 保持陷阱数量固定
+                this.maintainTrapCount();
+            }
+
+            checkVictory() {
+                if (!this.gameRunning) return;
+                if (this.score >= this.targetScore) this.gameWin();
+            }
+            
+            maintainTrapCount() {
+                // 如果陷阱数量少于最大值，生成新的陷阱
+                if (this.traps.length < this.maxTraps) {
+                    this.spawnTrap();
+                }
+            }
+            
+            spawnMonster() {
+                // 随机选择一个怪物图片
+                let monsterImage = null;
+                if (this.images.monsters.length > 0) {
+                    const randomIndex = Math.floor(Math.random() * this.images.monsters.length);
+                    monsterImage = this.images.monsters[randomIndex];
+                }
+                
+                // 在红色边界内生成怪物
+                const monsterSize = 20; // 25 * 0.8 = 20
+                const spawnX = this.movementBounds.left + monsterSize + 
+                              Math.random() * (this.movementBounds.right - this.movementBounds.left - monsterSize * 2);
+                
+                this.monsters.push({
+                    x: spawnX,
+                    y: -50,
+                    size: monsterSize,
+                    speed: (1 + Math.random() * 2) * 0.6,
+                    color: '#ff4444',
+                    image: monsterImage,
+                    hp: 100,
+                    vx: 0,
+                    vy: 0,
+                    knocked: false,
+                    knockTimer: 0
+                });
+            }
+            
+            spawnTrap() {
+                // 随机选择一个陷阱图片
+                let trapImage = null;
+                if (this.images.traps.length > 0) {
+                    const randomIndex = Math.floor(Math.random() * this.images.traps.length);
+                    trapImage = this.images.traps[randomIndex];
+                }
+                
+                // 在红色边界内生成陷阱
+                const trapSize = 40;
+                const spawnX = this.movementBounds.left + trapSize/2 + 
+                              Math.random() * (this.movementBounds.right - this.movementBounds.left - trapSize);
+                
+                this.traps.push({
+                    x: spawnX,
+                    y: Math.random() * (this.height - 200) + 100,
+                    size: trapSize,
+                    color: '#8B4513',
+                    image: trapImage,
+                    popped: false,
+                    vx: 0,
+                    vy: 0
+                });
+            }
+            
+            checkCollisions() {
+                // 检查撞击怪物（主动撞击）
+                this.monsters.forEach((monster, index) => {
+                    const dx = this.player.x - monster.x;
+                    const dy = this.player.y - monster.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < this.player.size + monster.size) {
+                        // 检查是否在撞击状态（空格或正在冲刺，兼容手机双击）
+                        if (this.keys['Space'] || this.isDashing) {
+                            // 撞击成功：先掉血50%
+                            monster.hp = Math.max(0, (monster.hp ?? 100) - 50);
+                            if (this.player.animation && this.player.animation.spawnHitEffect) {
+                                this.player.animation.spawnHitEffect(monster.x, monster.y);
+                            }
+                            if (monster.hp <= 0) {
+                                // 直接爆炸并得分
+                                if (this.musicEnabled) { try { this.sfx.kick2.currentTime = 0; this.sfx.kick2.play(); } catch(e){} }
+                                this.monsters.splice(index, 1);
+                                this.score += 10;
+                                this.updateUI();
+                            } else {
+                                // 未死亡则击退
+                                const nx = dx === 0 ? 0 : dx / Math.max(1e-6, Math.sqrt(dx*dx + dy*dy));
+                                const ny = dy === 0 ? 0 : dy / Math.max(1e-6, Math.sqrt(dx*dx + dy*dy));
+                                const knockPower = 12; // 击退初速度
+                                monster.vx = -nx * knockPower;
+                                monster.vy = -ny * knockPower;
+                                monster.knocked = true;
+                                monster.knockTimer = 30; // 击退持续帧数
+                            }
+                        } else {
+                            // 被动碰撞，受到伤害
+                            this.health -= 20;
+                            this.playerHitTimer = this.playerHitMax; // 触发受击特效
+                            this.updateUI();
+                            
+                            if (this.health <= 0) {
+                                this.gameOver();
+                            }
+                            // 被动撞到后移除怪物，避免持续伤害
+                            this.monsters.splice(index, 1);
+                        }
+                    }
+                });
+
+                // 弹射陷阱与怪物的碰撞（扣30%血）
+                for (let i = this.traps.length - 1; i >= 0; i--) {
+                    const trap = this.traps[i];
+                    if (!trap.popped) continue;
+                    for (let m = this.monsters.length - 1; m >= 0; m--) {
+                        const monster = this.monsters[m];
+                        const dx2 = monster.x - trap.x;
+                        const dy2 = monster.y - trap.y;
+                        const dist2 = Math.sqrt(dx2*dx2 + dy2*dy2);
+                        if (dist2 < monster.size + trap.size/2) {
+                            monster.hp = Math.max(0, (monster.hp ?? 100) - 30);
+                            if (this.player.animation && this.player.animation.spawnHitEffect) {
+                                this.player.animation.spawnHitEffect(monster.x, monster.y);
+                            }
+                            // 轻微把怪物推开
+                            const nlen2 = Math.max(1e-6, Math.sqrt(dx2*dx2 + dy2*dy2));
+                            monster.vx += (dx2 / nlen2) * 4;
+                            monster.vy += (dy2 / nlen2) * 4;
+                            monster.knocked = true;
+                            monster.knockTimer = 20;
+                            if (monster.hp <= 0) {
+                                if (this.musicEnabled) { try { this.sfx.kick2.currentTime = 0; this.sfx.kick2.play(); } catch(e){} }
+                                this.monsters.splice(m, 1);
+                                this.score += 10;
+                                this.updateUI();
+                            }
+                        }
+                    }
+                }
+                
+                // 检查与陷阱的碰撞
+                this.traps.forEach((trap, tIndex) => {
+                    const dx = this.player.x - trap.x;
+                    const dy = this.player.y - trap.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < this.player.size + trap.size) {
+                        if (this.keys['Space'] && !trap.popped) {
+                            // 冲刺撞击陷阱 -> 使其弹出
+                            const nlen = Math.max(1e-6, Math.sqrt(dx*dx + dy*dy));
+                            const nx = dx / nlen;
+                            const ny = dy / nlen;
+                            const power = 14;
+                            trap.vx = -nx * power;
+                            trap.vy = -ny * power;
+                            trap.popped = true;
+                            if (this.player.animation && this.player.animation.spawnHitEffect) {
+                                this.player.animation.spawnHitEffect(trap.x, trap.y);
+                            }
+                        } else if (!trap.popped) {
+                            // 非冲刺，触碰陷阱 -> 失败
+                            this.gameOver();
+                        }
+                    }
+                });
+            }
+            
+            render() {
+                // 绘制背景
+                this.drawBackground();
+                
+                // 绘制移动边界框
+                this.drawMovementBounds();
+                
+                // 绘制路径
+                this.drawPath();
+                
+                // 绘制陷阱
+                this.traps.forEach(trap => {
+                    this.drawTrap(trap);
+                });
+                
+                // 绘制怪物
+                this.monsters.forEach(monster => {
+                    this.drawMonster(monster);
+                });
+                
+                // 绘制主角
+                this.drawPlayer();
+
+                // 撞击粒子
+                this.updateAndDrawParticles();
+
+                // 受击特效
+                this.drawPlayerHitEffect();
+            }
+            
+            updateAndDrawParticles() {
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.12; // 轻微重力
+                    p.life--;
+                    if (p.life <= 0) {
+                        this.particles.splice(i, 1);
+                        continue;
+                    }
+                    this.ctx.fillStyle = p.color;
+                    this.ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    this.ctx.globalAlpha = 1;
+                }
+            }
+
+            drawPlayerHitEffect() {
+                if (this.playerHitTimer <= 0) return;
+                const t = this.playerHitTimer / this.playerHitMax;
+                // 扩散光环
+                this.ctx.save();
+                this.ctx.strokeStyle = `rgba(255,120,120,${0.6 * t})`;
+                this.ctx.lineWidth = 4 * t;
+                this.ctx.beginPath();
+                this.ctx.arc(this.player.x, this.player.y, this.player.size + 24 * (1 - t), 0, Math.PI * 2);
+                this.ctx.stroke();
+                this.ctx.restore();
+            }
+            
+            drawBackground() {
+                if (this.backgroundLoaded) {
+                    // 绘制背景图片，保持宽高比并填满画布，放大至110%
+                    const imgAspect = this.backgroundImage.width / this.backgroundImage.height;
+                    const canvasAspect = this.width / this.height;
+                    
+                    let drawWidth, drawHeight, drawX, drawY;
+                    
+                    if (imgAspect > canvasAspect) {
+                        // 图片更宽，以高度为准
+                        drawHeight = this.height * 1.1; // 放大至110%
+                        drawWidth = drawHeight * imgAspect;
+                        drawX = (this.width - drawWidth) / 2;
+                        drawY = (this.height - drawHeight) / 2;
+                    } else {
+                        // 图片更高，以宽度为准
+                        drawWidth = this.width * 1.1; // 放大至110%
+                        drawHeight = drawWidth / imgAspect;
+                        drawX = (this.width - drawWidth) / 2;
+                        drawY = (this.height - drawHeight) / 2;
+                    }
+                    
+                    this.ctx.drawImage(this.backgroundImage, drawX, drawY, drawWidth, drawHeight);
+                } else {
+                    // 使用默认背景
+                    this.ctx.fillStyle = '#2a5a2a';
+                    this.ctx.fillRect(0, 0, this.width, this.height);
+                }
+            }
+            
+            drawMovementBounds() {
+                // 绘制红色移动边界框
+                this.ctx.strokeStyle = '#ff0000';
+                this.ctx.lineWidth = 3;
+                this.ctx.setLineDash([5, 5]); // 虚线效果
+                this.ctx.strokeRect(
+                    this.movementBounds.left, 
+                    this.movementBounds.top, 
+                    this.movementBounds.right - this.movementBounds.left, 
+                    this.movementBounds.bottom - this.movementBounds.top
+                );
+                this.ctx.setLineDash([]); // 重置线条样式
+            }
+            
+            drawPath() {
+                // 绘制中央路径（半透明，让背景可见）
+                this.ctx.fillStyle = 'rgba(144, 238, 144, 0.6)';
+                this.ctx.fillRect(this.width / 2 - 60, 0, 120, this.height);
+                
+                // 绘制路径装饰
+                this.ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                for (let i = 0; i < this.height; i += 50) {
+                    this.ctx.fillRect(this.width / 2 - 2, i, 4, 4);
+                }
+            }
+            
+            drawPlayer() {
+                if (this.player.animation && this.player.animation.getCurrentImage()) {
+                    // 使用帧动画绘制主角
+                    const img = this.player.animation.getCurrentImage();
+                    const size = this.player.size * 2 * 0.8; // 80%大小
+                    
+                    // 撞击时的视觉反馈
+                    if (this.isDashing) {
+                        // 撞击时变大
+                        const dashScale = 1.15;
+                        this.ctx.drawImage(img, 
+                            this.player.x - size * dashScale, 
+                            this.player.y - size * dashScale + 6, 
+                            size * 2 * dashScale, 
+                            size * 2 * dashScale
+                        );
+                        
+                        // 撞击光环效果
+                        this.ctx.strokeStyle = '#ffaa00';
+                        this.ctx.lineWidth = 3;
+                        this.ctx.beginPath();
+                        this.ctx.arc(this.player.x, this.player.y, this.player.size + 15, 0, Math.PI * 2);
+                        this.ctx.stroke();
+                        // 速度线（根据方向渲染）
+                        this.ctx.strokeStyle = 'rgba(255,170,0,0.7)';
+                        this.ctx.lineWidth = 2;
+                        if (this.dashDirection === 'up') {
+                            for (let i = 0; i < 4; i++) {
+                                this.ctx.beginPath();
+                                const offX = -14 + i * 7;
+                                this.ctx.moveTo(this.player.x + offX, this.player.y + this.player.size + 4);
+                                this.ctx.lineTo(this.player.x + offX, this.player.y + this.player.size + 24);
+                                this.ctx.stroke();
+                            }
+                        } else if (this.dashDirection === 'left') {
+                            for (let i = 0; i < 4; i++) {
+                                this.ctx.beginPath();
+                                const offY = -12 + i * 8;
+                                this.ctx.moveTo(this.player.x + this.player.size + 6, this.player.y + offY);
+                                this.ctx.lineTo(this.player.x + this.player.size + 26, this.player.y + offY);
+                                this.ctx.stroke();
+                            }
+                        } else if (this.dashDirection === 'right') {
+                            for (let i = 0; i < 4; i++) {
+                                this.ctx.beginPath();
+                                const offY = -12 + i * 8;
+                                this.ctx.moveTo(this.player.x - this.player.size - 6, this.player.y + offY);
+                                this.ctx.lineTo(this.player.x - this.player.size - 26, this.player.y + offY);
+                                this.ctx.stroke();
+                            }
+                        }
+                    } else {
+                        // 正常状态
+                        this.ctx.drawImage(img, 
+                            this.player.x - size, 
+                            this.player.y - size, 
+                            size * 2, 
+                            size * 2
+                        );
+                    }
+                } else {
+                    // 回退到原始绘制方式
+                    if (this.keys['Space']) {
+                        this.ctx.fillStyle = '#ffff00';
+                        this.ctx.beginPath();
+                        this.ctx.arc(this.player.x, this.player.y, this.player.size + 5, 0, Math.PI * 2);
+                        this.ctx.fill();
+                    } else {
+                        this.ctx.fillStyle = this.player.color;
+                        this.ctx.beginPath();
+                        this.ctx.arc(this.player.x, this.player.y, this.player.size, 0, Math.PI * 2);
+                        this.ctx.fill();
+                    }
+                }
+                
+                // 受击闪烁
+                if (this.playerHitTimer > 0) {
+                    const t = this.playerHitTimer / this.playerHitMax;
+                    this.ctx.save();
+                    this.ctx.globalAlpha = 0.6 * t;
+                    this.ctx.fillStyle = 'rgba(255,80,80,0.6)';
+                    this.ctx.beginPath();
+                    this.ctx.arc(this.player.x, this.player.y, this.player.size + 10 * t, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    this.ctx.restore();
+                }
+            }
+            
+            drawMonster(monster) {
+                if (monster.image) {
+                    // 使用怪物图片绘制，80%大小
+                    const size = monster.size * 2 * 0.8;
+                    this.ctx.drawImage(monster.image, 
+                        monster.x - size, 
+                        monster.y - size, 
+                        size * 2, 
+                        size * 2
+                    );
+                } else {
+                    // 回退到原始绘制方式
+                    this.ctx.fillStyle = monster.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(monster.x, monster.y, monster.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 绘制眼睛
+                    this.ctx.fillStyle = '#ffffff';
+                    this.ctx.beginPath();
+                    this.ctx.arc(monster.x - 6, monster.y - 6, 3, 0, Math.PI * 2);
+                    this.ctx.arc(monster.x + 6, monster.y - 6, 3, 0, Math.PI * 2);
+                    this.ctx.fill();
+                }
+            }
+            
+            drawTrap(trap) {
+                if (trap.image) {
+                    // 使用陷阱图片绘制，放大至150%
+                    const scaledSize = trap.size * 1.5;
+                    this.ctx.drawImage(trap.image, 
+                        trap.x - scaledSize/2, 
+                        trap.y - scaledSize/2, 
+                        scaledSize, 
+                        scaledSize
+                    );
+                } else {
+                    // 回退到原始绘制方式
+                    this.ctx.fillStyle = trap.color;
+                    this.ctx.fillRect(trap.x - trap.size/2, trap.y - trap.size/2, trap.size, trap.size);
+                    
+                    // 绘制陷阱内部结构
+                    this.ctx.strokeStyle = '#654321';
+                    this.ctx.lineWidth = 3;
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(trap.x - trap.size/2, trap.y - trap.size/2);
+                    this.ctx.lineTo(trap.x + trap.size/2, trap.y + trap.size/2);
+                    this.ctx.moveTo(trap.x + trap.size/2, trap.y - trap.size/2);
+                    this.ctx.lineTo(trap.x - trap.size/2, trap.y + trap.size/2);
+                    this.ctx.stroke();
+                }
+            }
+            
+            updateUI() {
+                // 更新血条
+                const healthPct = Math.max(0, Math.min(100, this.health));
+                const fill = document.getElementById('healthFill');
+                const label = document.getElementById('healthLabel');
+                if (fill) fill.style.width = healthPct + '%';
+                if (label) label.textContent = healthPct;
+                document.getElementById('score').textContent = this.score;
+            }
+
+            updateRulesText() {
+                const rules = document.getElementById('rulesText');
+                if (!rules) return;
+                rules.textContent = `得分${this.targetScore}过关｜怪物爆炸10分｜冲撞怪物5分｜冲撞陷阱并弹到怪物3分｜碰到陷阱直接结束`;
+            }
+
+            tryStartBgm(force = false) {
+                if (!this.musicEnabled) return;
+                if (!force && this.hasUserInteracted) return;
+                this.hasUserInteracted = true;
+                const playPromise = this.audio.play();
+                if (playPromise && typeof playPromise.then === 'function') {
+                    playPromise.catch(() => {
+                        // 某些浏览器仍阻止，等下一次交互
+                        this.hasUserInteracted = false;
+                    });
+                }
+            }
+            
+            gameOver() {
+                this.gameRunning = false;
+                document.getElementById('finalScore').textContent = this.score;
+                const title = document.getElementById('gameResultTitle');
+                if (title) title.textContent = '游戏失败';
+                const btn = document.getElementById('restartBtn');
+                if (btn) btn.textContent = '重新开始';
+                document.getElementById('gameOver').style.display = 'block';
+            }
+
+            gameWin() {
+                this.gameRunning = false;
+                document.getElementById('finalScore').textContent = this.score;
+                const title = document.getElementById('gameResultTitle');
+                if (title) title.textContent = `游戏胜利 · 第${this.level}关`;
+                // 为下一关提升难度并设置按钮文案
+                this.level++;
+                this.monsterSpawnInterval = Math.max(60, Math.floor(this.monsterSpawnInterval * 0.9));
+                this.maxTraps = Math.min(12, this.maxTraps + 2);
+                this.targetScore = this.level === 2 ? 200 : Math.min(500, this.targetScore + 100);
+                const btn = document.getElementById('restartBtn');
+                if (btn) btn.textContent = (this.level <= this.maxLevel ? '下一关' : '重新开始');
+                document.getElementById('gameOver').style.display = 'block';
+            }
+            
+            restart() {
+                this.gameRunning = true;
+                this.score = 0;
+                this.health = 100;
+                this.player.x = this.width / 2;
+                this.player.y = this.height - 100;
+                this.monsters = [];
+                this.traps = [];
+                this.monsterSpawnTimer = 0;
+                
+                document.getElementById('gameOver').style.display = 'none';
+                const title = document.getElementById('gameResultTitle');
+                if (title) title.textContent = '游戏结束';
+                const btn = document.getElementById('restartBtn');
+                if (btn) btn.textContent = '重新开始';
+                this.spawnInitialTraps();
+                this.updateUI();
+                this.updateRulesText();
+            }
+            
+            gameLoop() {
+                this.update();
+                this.render();
+                requestAnimationFrame(() => this.gameLoop());
+            }
+        }
+        
+        // 启动游戏
+        window.addEventListener('load', () => {
+            new Game();
+        });
+    </script>
+</body>
+</html>
